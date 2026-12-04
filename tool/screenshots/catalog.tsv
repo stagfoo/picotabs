@@ -1,0 +1,20 @@
+com.sample.camera	Camera	📷	#FFCC1F	3
+com.sample.photos	Photos	🌼	#FF6EC1	3
+com.sample.music	Tunes	🎧	#7F4FEC	1
+com.sample.podcasts	Podcasts	🎙️	#00E1FF	1
+com.sample.maps	Maps	🗺️	#12DD2A	6
+com.sample.weather	Weather	⛅	#00E1FF	-1
+com.sample.chat	Chat	💬	#C6FF00	4
+com.sample.mail	Mail	✉️	#FF6EC1	7
+com.sample.calendar	Calendar	📅	#F4F4F4	7
+com.sample.notes	Notes	📝	#FFCC1F	7
+com.sample.clock	Clock	⏰	#F4F4F4	-1
+com.sample.bank	Wallet	👛	#12DD2A	-1
+com.sample.recipes	Recipes	🍳	#FFCC1F	-1
+com.sample.garden	Garden	🌱	#12DD2A	-1
+com.sample.games	Puzzle Pop	🧩	#7F4FEC	0
+com.sample.reader	Reader	📚	#FF6EC1	5
+com.sample.fitness	Steps	👟	#00E1FF	-1
+com.sample.video	Video	🎬	#7F4FEC	2
+com.sample.translate	Translate	🈁	#C6FF00	7
+com.sample.files	Files	📁	#FFCC1F	7

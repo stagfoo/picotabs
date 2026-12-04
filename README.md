@@ -2,6 +2,13 @@
 
 An Android home launcher: tabs across the top, a grid of apps under each.
 
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/screenshots/home.png" width="240" alt="A tab"><br><sub>A tab</sub></td>
+    <td align="center"><img src="docs/screenshots/play.png" width="240" alt="Another tab"><br><sub>Another tab</sub></td>
+  </tr>
+</table>
+
 ## The grid
 
 Lifted from [picopages](https://github.com/stagfoo/picopages), where the shape
@@ -70,3 +77,13 @@ lib/home_screen.dart   the tab bar and the page under it
 
 Neither `grid.dart` nor `board.dart` imports Flutter, which is why 51 tests
 cover the parts that decide how it behaves without laying anything out.
+
+## Screenshots
+
+The screenshots are the real widgets, rendered headlessly with made-up sample data, so they never show anyone's own files. To make them again:
+
+```sh
+flutter test tool/screenshots/
+```
+
+They are written to `docs/screenshots/` at full size, then shrunk for the README (e.g. `magick f.png -resize 540x f.png`). The normal `flutter test` and CI never run them, because they live in `tool/`, not `test/`.
