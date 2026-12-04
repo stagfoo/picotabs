@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import 'app_cache.dart';
@@ -60,6 +61,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _autoScroll?.cancel();
     _tabs?.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -784,13 +786,33 @@ class _HomeScreenState extends State<HomeScreen>
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        GestureDetector(
-          onTap: () => _tileMenu(tile),
-          onPanStart: (_) => setState(() => _dragging = tile.id),
-          onPanUpdate: (details) => _dragTile(tab, tile, details.delta, step),
-          onPanEnd: (_) => _endDrag(),
-          onPanCancel: _endDrag,
-          child: body,
+        // A Builder so the drag can find the page's scroll view above it.
+        Builder(
+          builder: (tileContext) => RawGestureDetector(
+            gestures: {
+              _TilePan: GestureRecognizerFactoryWithHandlers<_TilePan>(
+                _TilePan.new,
+                (pan) => pan
+                  ..onStart = (details) {
+                    setState(() => _dragging = tile.id);
+                    _startAutoScroll(tileContext, tab, tile, step,
+                        details.globalPosition);
+                  }
+                  ..onUpdate = (details) {
+                    _fingerY = details.globalPosition.dy;
+                    _dragTile(tab, tile, details.delta, step);
+                  }
+                  ..onEnd = (_) {
+                    _endDrag();
+                  }
+                  ..onCancel = _endDrag,
+              ),
+            },
+            child: GestureDetector(
+              onTap: () => _tileMenu(tile),
+              child: body,
+            ),
+          ),
         ),
         // The way out. Removing used to live only behind a long press on the
         // tile, which is a thing you have to already know is there - so the
@@ -845,7 +867,46 @@ class _HomeScreenState extends State<HomeScreen>
 
   Offset _dragOffset = Offset.zero;
 
+  /// Scrolls the page while a tile is held near its top or bottom edge, so a
+  /// tile can be carried to rows that are off screen. The finger stays still
+  /// while the page moves under it, so every pixel scrolled is fed to the drag
+  /// as if the finger had moved that far.
+  Timer? _autoScroll;
+  double _fingerY = 0;
+
+  void _startAutoScroll(BuildContext tileContext, TabPage tab, Tile tile,
+      double step, Offset finger) {
+    _autoScroll?.cancel();
+    _fingerY = finger.dy;
+    final scrollable = Scrollable.maybeOf(tileContext);
+    if (scrollable == null) return;
+    const edge = 72.0;
+    const maxSpeed = 14.0;
+    _autoScroll = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      final box = scrollable.context.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || _dragging != tile.id) return;
+      final top = box.localToGlobal(Offset.zero).dy;
+      final bottom = top + box.size.height;
+      double speed = 0;
+      if (_fingerY < top + edge) {
+        speed = -maxSpeed * ((top + edge - _fingerY) / edge).clamp(0.0, 1.0);
+      } else if (_fingerY > bottom - edge) {
+        speed = maxSpeed * ((_fingerY - (bottom - edge)) / edge).clamp(0.0, 1.0);
+      }
+      if (speed == 0) return;
+      final position = scrollable.position;
+      final target = (position.pixels + speed)
+          .clamp(position.minScrollExtent, position.maxScrollExtent);
+      final moved = target - position.pixels;
+      if (moved == 0) return;
+      position.jumpTo(target);
+      _dragTile(tab, tile, Offset(0, moved), step);
+    });
+  }
+
   void _endDrag() {
+    _autoScroll?.cancel();
+    _autoScroll = null;
     if (_dragging == null) return;
     setState(() {
       _dragging = null;
@@ -1264,5 +1325,26 @@ class _TileBodyState extends State<_TileBody>
       ),
       child: tile,
     );
+  }
+}
+
+/// A pan that claims a drag on a tile as soon as a scroll would.
+///
+/// A plain pan waits for twice the touch slop before it accepts, while the
+/// page's vertical scroll accepts at the touch slop itself - so any drag on a
+/// tile that started upward or downward went to the scroll, and the tile could
+/// only ever be moved sideways. Accepting at the same distance settles it in
+/// the tile's favour: the tile sits deeper in the hit test, so it sees each
+/// move first. A drag that starts on empty space still scrolls the page.
+class _TilePan extends PanGestureRecognizer {
+  _TilePan() : super(debugOwner: null);
+
+  @override
+  bool hasSufficientGlobalDistanceToAccept(
+    PointerDeviceKind pointerDeviceKind,
+    double? deviceTouchSlop,
+  ) {
+    return globalDistanceMoved.abs() >
+        computeHitSlop(pointerDeviceKind, gestureSettings);
   }
 }
