@@ -793,6 +793,10 @@ class _HomeScreenState extends State<HomeScreen>
               _TilePan: GestureRecognizerFactoryWithHandlers<_TilePan>(
                 _TilePan.new,
                 (pan) => pan
+                  // The device's own touch slop, as the page's scroll uses.
+                  // Without it the tile fell back to Flutter's 18px while
+                  // Android's is nearer 8, and the scroll won every time.
+                  ..gestureSettings = MediaQuery.maybeGestureSettingsOf(tileContext)
                   ..onStart = (details) {
                     setState(() => _dragging = tile.id);
                     _startAutoScroll(tileContext, tab, tile, step,
@@ -871,16 +875,24 @@ class _HomeScreenState extends State<HomeScreen>
   /// tile can be carried to rows that are off screen. The finger stays still
   /// while the page moves under it, so every pixel scrolled is fed to the drag
   /// as if the finger had moved that far.
+  ///
+  /// An edge only scrolls once the finger has travelled toward it. A tile in
+  /// the first or last visible row starts the drag already inside the edge,
+  /// and scrolling from the moment it was picked up ran the page away under a
+  /// tile that was only being moved sideways.
   Timer? _autoScroll;
   double _fingerY = 0;
+  double _startY = 0;
 
   void _startAutoScroll(BuildContext tileContext, TabPage tab, Tile tile,
       double step, Offset finger) {
     _autoScroll?.cancel();
     _fingerY = finger.dy;
+    _startY = finger.dy;
     final scrollable = Scrollable.maybeOf(tileContext);
     if (scrollable == null) return;
-    const edge = 72.0;
+    const edge = 64.0;
+    const toward = 24.0;
     const maxSpeed = 14.0;
     _autoScroll = Timer.periodic(const Duration(milliseconds: 16), (_) {
       final box = scrollable.context.findRenderObject() as RenderBox?;
@@ -888,9 +900,9 @@ class _HomeScreenState extends State<HomeScreen>
       final top = box.localToGlobal(Offset.zero).dy;
       final bottom = top + box.size.height;
       double speed = 0;
-      if (_fingerY < top + edge) {
+      if (_fingerY < top + edge && _fingerY < _startY - toward) {
         speed = -maxSpeed * ((top + edge - _fingerY) / edge).clamp(0.0, 1.0);
-      } else if (_fingerY > bottom - edge) {
+      } else if (_fingerY > bottom - edge && _fingerY > _startY + toward) {
         speed = maxSpeed * ((_fingerY - (bottom - edge)) / edge).clamp(0.0, 1.0);
       }
       if (speed == 0) return;
