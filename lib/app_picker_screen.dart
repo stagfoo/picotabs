@@ -91,7 +91,7 @@ class _AppPickerScreenState extends State<AppPickerScreen> {
                 children: [
                   GestureDetector(
                     onTap: () => Navigator.pop(context),
-                    child: const Padding(
+                    child: Padding(
                       padding: EdgeInsets.all(6),
                       child: Icon(
                         Icons.arrow_back_rounded,
@@ -146,7 +146,7 @@ class _AppPickerScreenState extends State<AppPickerScreen> {
                   fillColor: Paper.surface,
                   hintText: 'Search ${widget.installed.length} apps',
                   hintStyle: text(size: 13, color: Paper.dim),
-                  prefixIcon: const Icon(
+                  prefixIcon: Icon(
                     Icons.search,
                     size: 18,
                     color: Paper.dim,
@@ -161,7 +161,7 @@ class _AppPickerScreenState extends State<AppPickerScreen> {
             ),
             Expanded(
               child: matches.isEmpty
-                  ? const Padding(
+                  ? Padding(
                       padding: EdgeInsets.all(20),
                       child: Text(
                         'Nothing matches',
@@ -212,7 +212,7 @@ class _AppPickerScreenState extends State<AppPickerScreen> {
         ),
       ),
       subtitle: alreadyHere
-          ? const Text(
+          ? Text(
               'already here',
               style: TextStyle(color: Paper.dim, fontSize: 11),
             )
@@ -221,7 +221,7 @@ class _AppPickerScreenState extends State<AppPickerScreen> {
                   'also in ${widget.alsoIn[app.id]!.join(', ')}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                       color: Paper.dim, fontSize: 11),
                 )
               : null,

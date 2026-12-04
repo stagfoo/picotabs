@@ -277,6 +277,15 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.12.2"
+  stagfoo_design:
+    dependency: "direct main"
+    description:
+      path: "."
+      ref: "5ecfefa"
+      resolved-ref: "5ecfefa8663e5c4ffaafefc460aaf21515f21811"
+      url: "git@github.com:stagfoo/stagfoo-design.git"
+    source: git
+    version: "0.1.0"
   stream_channel:
     dependency: transitive
     description:

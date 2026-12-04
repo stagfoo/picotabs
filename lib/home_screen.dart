@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:stagfoo_design/stagfoo_design.dart';
 
 import 'app_cache.dart';
 import 'app_icon.dart';
@@ -203,7 +204,7 @@ class _HomeScreenState extends State<HomeScreen>
     final chosen = await showAppPicker(
       context,
       placeName: tab.name,
-      accent: const Color(0xFFCB5B2E),
+      accent: Paper.accent,
       installed: _apps.values.toList(),
       alreadyHere: {for (final tile in tab.tiles) ?tile.appId},
       alsoIn: {
@@ -254,9 +255,9 @@ class _HomeScreenState extends State<HomeScreen>
                 style: text(size: 11, color: Paper.dim),
               ),
             ),
-            const Divider(height: 1, color: Paper.edge),
+            Divider(height: 1, color: Paper.edge),
             ListTile(
-              leading: const Icon(Icons.open_with_rounded, color: Paper.dim),
+              leading: Icon(Icons.open_with_rounded, color: Paper.dim),
               title: Text('Arrange', style: text(size: 14)),
               subtitle: Text('Drag tiles, pinch a tile to resize',
                   style: text(size: 11, color: Paper.dim)),
@@ -266,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen>
             // its picture, so "change the icon" there is just "change it".
             if (!tile.isImage)
               ListTile(
-                leading: const Icon(Icons.image_outlined, color: Paper.dim),
+                leading: Icon(Icons.image_outlined, color: Paper.dim),
                 title: Text(
                   tile.iconMediaId == null ? 'Custom icon' : 'Change icon',
                   style: text(size: 14),
@@ -277,13 +278,13 @@ class _HomeScreenState extends State<HomeScreen>
               ),
             if (!tile.isImage && tile.iconMediaId != null)
               ListTile(
-                leading: const Icon(Icons.restore_rounded, color: Paper.dim),
+                leading: Icon(Icons.restore_rounded, color: Paper.dim),
                 title: Text('Use the app icon again', style: text(size: 14)),
                 onTap: () => Navigator.pop(context, 'icon:clear'),
               ),
             if (tile.isImage)
               ListTile(
-                leading: const Icon(Icons.image_outlined, color: Paper.dim),
+                leading: Icon(Icons.image_outlined, color: Paper.dim),
                 title: Text('Change picture', style: text(size: 14)),
                 onTap: () => Navigator.pop(context, 'icon'),
               ),
@@ -295,14 +296,14 @@ class _HomeScreenState extends State<HomeScreen>
               for (final other in _board.tabs)
                 if (other.id != _here.id && !other.holds(tile.id))
                   ListTile(
-                    leading: const Icon(Icons.drive_file_move_outlined,
+                    leading: Icon(Icons.drive_file_move_outlined,
                         color: Paper.dim),
                     title: Text('Move to ${other.name}', style: text(size: 14)),
                     onTap: () => Navigator.pop(context, 'move:${other.id}'),
                   ),
             ListTile(
               leading: const Icon(Icons.remove_circle_outline_rounded,
-                  color: Color(0xFFC0503A)),
+                  color: Paper.danger),
               title: Text('Take off ${_here.name}', style: text(size: 14)),
               subtitle: Text(
                 tile.isImage
@@ -387,14 +388,14 @@ class _HomeScreenState extends State<HomeScreen>
               subtitle: Text('${tab.tiles.length} apps',
                   style: text(size: 11, color: Paper.dim)),
             ),
-            const Divider(height: 1, color: Paper.edge),
+            Divider(height: 1, color: Paper.edge),
             ListTile(
-              leading: const Icon(Icons.edit_rounded, color: Paper.dim),
+              leading: Icon(Icons.edit_rounded, color: Paper.dim),
               title: Text('Rename', style: text(size: 14)),
               onTap: () => Navigator.pop(context, 'rename'),
             ),
             ListTile(
-              leading: const Icon(Icons.add_photo_alternate_outlined,
+              leading: Icon(Icons.add_photo_alternate_outlined,
                   color: Paper.dim),
               title: Text('Add a picture', style: text(size: 14)),
               subtitle: Text('An image or a GIF, as a tile of its own',
@@ -402,7 +403,7 @@ class _HomeScreenState extends State<HomeScreen>
               onTap: () => Navigator.pop(context, 'image'),
             ),
             ListTile(
-              leading: const Icon(Icons.wallpaper_rounded, color: Paper.dim),
+              leading: Icon(Icons.wallpaper_rounded, color: Paper.dim),
               title: Text(
                 tab.backgroundMediaId == null
                     ? 'Set a background'
@@ -415,26 +416,26 @@ class _HomeScreenState extends State<HomeScreen>
             ),
             if (tab.backgroundMediaId != null)
               ListTile(
-                leading: const Icon(Icons.layers_clear_rounded, color: Paper.dim),
+                leading: Icon(Icons.layers_clear_rounded, color: Paper.dim),
                 title: Text('Clear the background', style: text(size: 14)),
                 onTap: () => Navigator.pop(context, 'background:clear'),
               ),
             if (_board.indexOf(tab.id) > 0)
               ListTile(
-                leading: const Icon(Icons.west_rounded, color: Paper.dim),
+                leading: Icon(Icons.west_rounded, color: Paper.dim),
                 title: Text('Move left', style: text(size: 14)),
                 onTap: () => Navigator.pop(context, 'left'),
               ),
             if (_board.indexOf(tab.id) < _board.tabs.length - 1)
               ListTile(
-                leading: const Icon(Icons.east_rounded, color: Paper.dim),
+                leading: Icon(Icons.east_rounded, color: Paper.dim),
                 title: Text('Move right', style: text(size: 14)),
                 onTap: () => Navigator.pop(context, 'right'),
               ),
             if (_board.tabs.length > 1)
               ListTile(
                 leading: const Icon(Icons.delete_outline_rounded,
-                    color: Color(0xFFC0503A)),
+                    color: Paper.danger),
                 title: Text('Delete tab', style: text(size: 14)),
                 subtitle: Text('And the ${tab.tiles.length} tiles on it',
                     style: text(size: 11, color: Paper.dim)),
@@ -589,6 +590,8 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Rebuilt when the phone switches between light and dark.
+    SfMood.of(context);
     final controller = _tabs;
     return PopScope(
       canPop: false,
@@ -598,11 +601,14 @@ class _HomeScreenState extends State<HomeScreen>
         if (!didPop && _organising) setState(() => _organising = false);
       },
       child: Scaffold(
-        backgroundColor: Paper.ground,
-        body: SafeArea(
+        backgroundColor: Colors.transparent,
+        // The mood's page: picopages' pink checker and bloom by day, the
+        // night grid by night. Tiles sit on it as frosted cards.
+        body: SfBackground(
+          child: SafeArea(
           child: _loading || controller == null
-              ? const Center(
-                  child: CircularProgressIndicator(color: Color(0xFFCB5B2E)),
+              ? Center(
+                  child: CircularProgressIndicator(color: Paper.accent),
                 )
               : Column(
                   children: [
@@ -624,6 +630,7 @@ class _HomeScreenState extends State<HomeScreen>
                     _actions(),
                   ],
                 ),
+          ),
         ),
       ),
     );
@@ -640,12 +647,31 @@ class _HomeScreenState extends State<HomeScreen>
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               dividerColor: Colors.transparent,
-              indicatorColor: const Color(0xFFCB5B2E),
-              indicatorSize: TabBarIndicatorSize.label,
+              // The tab you are on is a frosted pill, as tabs are in
+              // Stagfoo; the rest are plain words.
+              indicator: ShapeDecoration(
+                color: Paper.glass,
+                shape: StadiumBorder(
+                  side: BorderSide(color: Paper.rim, width: SfBorder.rim),
+                ),
+                shadows: [
+                  BoxShadow(
+                    color: Paper.shadow,
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicatorPadding: const EdgeInsets.symmetric(vertical: 8),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 18),
+              padding: const EdgeInsets.only(left: 6),
+              overlayColor: WidgetStateProperty.all(Colors.transparent),
+              splashFactory: NoSplash.splashFactory,
               labelColor: Paper.ink,
               unselectedLabelColor: Paper.dim,
-              labelStyle: text(size: 13, weight: 600, letterSpacing: 0.2),
-              unselectedLabelStyle: text(size: 13),
+              labelStyle: text(size: 15, weight: 700),
+              unselectedLabelStyle: text(size: 15, weight: 500),
               onTap: (index) {
                 // A second tap on the tab you are already on opens its menu —
                 // there is nowhere else to put it, and a long press there
@@ -663,7 +689,7 @@ class _HomeScreenState extends State<HomeScreen>
           IconButton(
             tooltip: 'New tab',
             onPressed: _addTab,
-            icon: const Icon(Icons.add_rounded, size: 20, color: Paper.dim),
+            icon: Icon(Icons.add_rounded, size: 20, color: Paper.dim),
           ),
         ],
       ),
@@ -784,6 +810,9 @@ class _HomeScreenState extends State<HomeScreen>
     // While arranging, a plain drag moves the tile. The page's own horizontal
     // swipe is switched off above so the two cannot fight over it.
     return Stack(
+      // Expand, or the tile is laid out loose and an icon tile shrinks to the
+      // width of its label instead of filling its cell.
+      fit: StackFit.expand,
       clipBehavior: Clip.none,
       children: [
         // A Builder so the drag can find the page's scroll view above it.
@@ -840,9 +869,9 @@ class _HomeScreenState extends State<HomeScreen>
                 height: 26,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: const Color(0xFFC0503A),
+                  color: Paper.danger,
                   shape: BoxShape.circle,
-                  border: Border.all(color: Paper.ground, width: 2),
+                  border: Border.all(color: Paper.surface, width: 2),
                 ),
                 child: const Icon(Icons.close_rounded,
                     size: 15, color: Colors.white),
@@ -928,20 +957,38 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Widget _empty(TabPage tab) {
+    // SfStateView's layout, with the mascot's own seed: the view itself only
+    // takes a name, and would draw the critter generated from it instead.
     return Center(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 40),
+        padding: const EdgeInsets.symmetric(horizontal: 32),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Nothing on ${tab.name} yet',
-                textAlign: TextAlign.center,
-                style: text(size: 13, color: Paper.dim)),
-            const SizedBox(height: 12),
-            TextButton.icon(
+            const SfCritter(
+              seed: mascotSeed,
+              name: mascot,
+              mood: 'empty',
+              size: 110,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Nothing on ${tab.name} yet',
+              textAlign: TextAlign.center,
+              style: text(size: 20, weight: 700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Add the apps you want on this tab.',
+              textAlign: TextAlign.center,
+              style: text(size: 14, weight: 400, color: Paper.dim),
+            ),
+            const SizedBox(height: 16),
+            SfPill(
+              label: 'Add apps',
+              icon: Icons.add_rounded,
+              accent: true,
               onPressed: _addApps,
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: Text('Add apps', style: text(size: 13)),
             ),
           ],
         ),
@@ -949,47 +996,54 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  /// The dock along the bottom. Arranging has one way out, Done, and it is
+  /// the screen's accent; otherwise everything here is a plain pill or icon,
+  /// since the page itself is what you came for.
   Widget _actions() {
-    return Container(
-      height: 52,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: Paper.edge)),
-      ),
-      child: Row(
-        children: [
-          if (_organising) ...[
-            Padding(
-              padding: const EdgeInsets.only(left: 10),
-              child: Text('Drag tiles to move them',
-                  style: text(size: 12, color: Paper.dim)),
-            ),
-            const Spacer(),
-            TextButton(
-              onPressed: () => setState(() => _organising = false),
-              child: Text('Done', style: text(size: 14, weight: 600)),
-            ),
-          ] else ...[
-            TextButton.icon(
-              onPressed: _addApps,
-              icon: const Icon(Icons.apps_rounded, size: 18),
-              label: Text('Add apps', style: text(size: 13)),
-            ),
-            const Spacer(),
-            IconButton(
-              tooltip: 'Arrange',
-              onPressed: () => setState(() => _organising = true),
-              icon: const Icon(Icons.open_with_rounded,
-                  size: 20, color: Paper.dim),
-            ),
-            IconButton(
-              tooltip: 'Resize tiles',
-              onPressed: _resizeSheet,
-              icon: const Icon(Icons.aspect_ratio_rounded,
-                  size: 20, color: Paper.dim),
-            ),
-          ],
-        ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+      child: SfGlass(
+        radius: SfRadius.pill,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: SizedBox(
+          height: 56,
+          child: Row(
+            children: [
+              if (_organising) ...[
+                Padding(
+                  padding: const EdgeInsets.only(left: 12),
+                  child: Text('Drag tiles to move them',
+                      style: text(size: 13, color: Paper.dim)),
+                ),
+                const Spacer(),
+                SfPill(
+                  label: 'Done',
+                  accent: true,
+                  onPressed: () => setState(() => _organising = false),
+                ),
+              ] else ...[
+                SfPill(
+                  label: 'Add apps',
+                  icon: Icons.apps_rounded,
+                  onPressed: _addApps,
+                ),
+                const Spacer(),
+                IconButton(
+                  tooltip: 'Arrange',
+                  onPressed: () => setState(() => _organising = true),
+                  icon: Icon(Icons.open_with_rounded,
+                      size: 22, color: Paper.ink),
+                ),
+                IconButton(
+                  tooltip: 'Resize tiles',
+                  onPressed: _resizeSheet,
+                  icon: Icon(Icons.aspect_ratio_rounded,
+                      size: 22, color: Paper.ink),
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1247,10 +1301,20 @@ class _TileBodyState extends State<_TileBody>
               final custom = widget.iconPath;
               final label = app?.label ?? item.id.split('/').first;
               return Container(
+                // Stagfoo's glass card, without the blur: twenty backdrop
+                // filters on one page is a lot to ask of a launcher, and
+                // over the checker the tint reads as frosted anyway.
                 decoration: BoxDecoration(
-                  color: Paper.surface,
+                  color: Paper.glass,
                   borderRadius: BorderRadius.circular(Metrics.tileRadius),
-                  border: Border.all(color: Paper.edge),
+                  border: Border.all(color: Paper.rim, width: SfBorder.rim),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Paper.shadow,
+                      blurRadius: 14,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
                 ),
                 // None at all under a custom picture: it is the face of the
                 // tile, so inset it and the surface shows as a frame the
@@ -1273,7 +1337,7 @@ class _TileBodyState extends State<_TileBody>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             textAlign: TextAlign.center,
-                            style: text(size: 10, color: Paper.dim),
+                            style: text(size: 11, weight: 600),
                           ),
                         ],
                       )
