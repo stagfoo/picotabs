@@ -115,31 +115,140 @@ void main() {
     });
   });
 
-  group('dropping somewhere exact', () {
-    test('lands where it was dropped when the spot is free', () {
-      final one = tile('one', row: 0, col: 0);
-      expect(grid.placeAt(items([one]), one, 3, 2), isTrue);
-      expect((one.row, one.col), (3, 2));
+  group('live reflow while dragging', () {
+    Map<String, Cell> at(List<Tile> tiles) =>
+        {for (final t in tiles) t.id: (t.row, t.col)};
+
+    void noOverlaps(List<Tile> tiles, Map<String, Cell> layout) {
+      final seen = <Cell, String>{};
+      for (final t in tiles) {
+        final (row, col) = layout[t.id]!;
+        expect(row, greaterThanOrEqualTo(0));
+        expect(col + t.colSpan, lessThanOrEqualTo(4), reason: t.id);
+        for (final cell in grid.cellsFor(row, col, t.colSpan, t.rowSpan)) {
+          expect(seen[cell], isNull,
+              reason: '${t.id} and ${seen[cell]} both on $cell');
+          seen[cell] = t.id;
+        }
+      }
+    }
+
+    test('into a free spot just moves, nothing else does', () {
+      final a = tile('a', row: 0, col: 0);
+      final b = tile('b', row: 0, col: 1);
+      final out = grid.reflow(items([a, b]), at([a, b]), 'a', 2, 3);
+      expect(out, {'a': (2, 3), 'b': (0, 1)});
     });
 
-    test('refuses rather than sliding somewhere else', () {
-      // A directional nudge is happy to travel; a drag asked for one specific
-      // cell, and landing anywhere else reads as the drag having gone wrong.
-      final one = tile('one', row: 0, col: 0);
-      final taken = tile('taken', row: 3, col: 2);
-
-      expect(grid.placeAt(items([one, taken]), one, 3, 2), isFalse);
-      expect((one.row, one.col), (0, 0));
+    test('a 1x1 onto a 1x1 swaps them', () {
+      final a = tile('a', row: 0, col: 0);
+      final b = tile('b', row: 1, col: 2);
+      final out = grid.reflow(items([a, b]), at([a, b]), 'a', 1, 2);
+      expect(out, {'a': (1, 2), 'b': (0, 0)});
     });
 
-    test('refuses a drop that hangs off the edge', () {
-      final wide = tile('wide', row: 0, col: 0, colSpan: 2);
-      expect(grid.placeAt(items([wide]), wide, 0, 3), isFalse);
+    test('a 2x2 moved up drops the two tiles it covers into the row it left',
+        () {
+      // Muse at (row 4, col 2) swiped up over the two Photos at (3, 2), (3, 3).
+      final photos1 = tile('photos1', row: 3, col: 2);
+      final photos2 = tile('photos2', row: 3, col: 3);
+      final muse = tile('muse', row: 4, col: 2, colSpan: 2, rowSpan: 2);
+      final all = [photos1, photos2, muse];
+      final out = grid.reflow(items(all), at(all), 'muse', 3, 2);
+      expect(out, {'muse': (3, 2), 'photos1': (5, 2), 'photos2': (5, 3)});
     });
 
-    test('a tile may be dropped back on itself', () {
-      final one = tile('one', row: 1, col: 1);
-      expect(grid.placeAt(items([one]), one, 1, 1), isTrue);
+    test('a 2x2 moved left sends the tiles it covers into the columns it left',
+        () {
+      // Muse at (4, 2) swiped left onto Translate and Week Zine at (4, 0),
+      // (4, 1), with two more under them.
+      final translate = tile('translate', row: 4, col: 0);
+      final zine = tile('zine', row: 4, col: 1);
+      final c = tile('c', row: 5, col: 0);
+      final d = tile('d', row: 5, col: 1);
+      final muse = tile('muse', row: 4, col: 2, colSpan: 2, rowSpan: 2);
+      final all = [translate, zine, c, d, muse];
+      final out = grid.reflow(items(all), at(all), 'muse', 4, 0);
+      expect(out, {
+        'muse': (4, 0),
+        'translate': (4, 2),
+        'zine': (4, 3),
+        'c': (5, 2),
+        'd': (5, 3),
+      });
+    });
+
+    test('a 1x1 onto a 2x2 pushes the block down, and what is under it', () {
+      // The 2x2 cannot split into the one cell the 1x1 left, so it moves
+      // down whole, and carries the row below it along.
+      final gemini = tile('gemini', row: 0, col: 0);
+      final claude = tile('claude', row: 0, col: 2, colSpan: 2, rowSpan: 2);
+      final under = tile('under', row: 2, col: 3);
+      final all = [gemini, claude, under];
+      final out = grid.reflow(items(all), at(all), 'gemini', 0, 2);
+      expect(out, {'gemini': (0, 2), 'claude': (1, 2), 'under': (3, 3)});
+      noOverlaps(all, out);
+    });
+
+    test('two 2x2s of the same size swap', () {
+      final a = tile('a', row: 0, col: 0, colSpan: 2, rowSpan: 2);
+      final b = tile('b', row: 0, col: 2, colSpan: 2, rowSpan: 2);
+      final out = grid.reflow(items([a, b]), at([a, b]), 'a', 0, 2);
+      expect(out, {'a': (0, 2), 'b': (0, 0)});
+    });
+
+    test('a 2x2 cannot hang off the right-hand side', () {
+      final big = tile('big', row: 0, col: 0, colSpan: 2, rowSpan: 2);
+      final out = grid.reflow(items([big]), at([big]), 'big', 0, 3);
+      expect(out['big'], (0, 2));
+    });
+
+    test('hovering back where it started puts everything back', () {
+      final a = tile('a', row: 0, col: 0);
+      final b = tile('b', row: 0, col: 1);
+      final before = at([a, b]);
+      final out = grid.reflow(items([a, b]), before, 'a', 0, 0);
+      expect(out, before);
+    });
+
+    test('works from the snapshot and leaves it alone', () {
+      final a = tile('a', row: 0, col: 0);
+      final b = tile('b', row: 0, col: 1);
+      final before = at([a, b]);
+      final copy = Map.of(before);
+      grid.reflow(items([a, b]), before, 'a', 0, 1);
+      expect(before, copy);
+      expect((a.row, a.col), (0, 0));
+    });
+
+    test('never leaves two tiles on one cell, wherever anything is dragged',
+        () {
+      // A packed page of mixed sizes, every tile dragged to every cell.
+      final all = [
+        tile('b1', row: 0, col: 0, colSpan: 2, rowSpan: 2),
+        tile('s1', row: 0, col: 2),
+        tile('s2', row: 0, col: 3),
+        tile('s3', row: 1, col: 2),
+        tile('s4', row: 1, col: 3),
+        tile('s5', row: 2, col: 0),
+        tile('b2', row: 2, col: 1, colSpan: 2, rowSpan: 2),
+        tile('s6', row: 2, col: 3),
+        tile('s7', row: 3, col: 0),
+        tile('w1', row: 4, col: 0, colSpan: 2),
+        tile('s8', row: 4, col: 2),
+        tile('b3', row: 5, col: 2, colSpan: 2, rowSpan: 2),
+      ];
+      final before = at(all);
+      noOverlaps(all, before);
+      for (final held in all) {
+        for (var row = 0; row < 8; row++) {
+          for (var col = 0; col < 4; col++) {
+            final out = grid.reflow(items(all), before, held.id, row, col);
+            noOverlaps(all, out);
+            expect(out.length, all.length);
+          }
+        }
+      }
     });
   });
 

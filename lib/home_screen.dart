@@ -767,22 +767,60 @@ class _HomeScreenState extends State<HomeScreen>
                         ),
                       ),
                     ),
+                // Where the held tile will land if it is let go now.
                 for (final tile in tab.tiles)
-                  AnimatedPositioned(
-                    key: ValueKey(tile.id),
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOut,
-                    left: tile.col * step,
-                    top: tile.row * step,
-                    width: tile.colSpan * cell + (tile.colSpan - 1) * gutter,
-                    height: tile.rowSpan * cell + (tile.rowSpan - 1) * gutter,
-                    child: _tile(tab, tile, step),
-                  ),
+                  if (tile.id == _dragging)
+                    Positioned(
+                      left: tile.col * step,
+                      top: tile.row * step,
+                      width: tile.colSpan * cell + (tile.colSpan - 1) * gutter,
+                      height: tile.rowSpan * cell + (tile.rowSpan - 1) * gutter,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Paper.accent.withValues(alpha: 0.12),
+                          border: Border.all(color: Paper.accent, width: 2),
+                          borderRadius:
+                              BorderRadius.circular(Metrics.tileRadius),
+                        ),
+                      ),
+                    ),
+                // The held tile is painted last, so it rides over the others.
+                for (final tile in [
+                  ...tab.tiles.where((tile) => tile.id != _dragging),
+                  ...tab.tiles.where((tile) => tile.id == _dragging),
+                ])
+                  _positioned(tile, cell, step, gutter, _tile(tab, tile, step)),
               ],
             ),
           ),
         );
       },
+    );
+  }
+
+  /// A tile in its cell. The others glide to wherever the reflow puts them;
+  /// the held one follows the finger exactly, then settles into its cell on
+  /// release.
+  Widget _positioned(
+      Tile tile, double cell, double step, double gutter, Widget child) {
+    final held = tile.id == _dragging && _dragFrom != null;
+    var left = tile.col * step;
+    var top = tile.row * step;
+    if (held) {
+      final (row, col) = _dragFrom![tile.id]!;
+      left = (col * step + _dragOffset.dx)
+          .clamp(0.0, (Metrics.columns - tile.colSpan) * step);
+      top = (row * step + _dragOffset.dy).clamp(0.0, _dragMaxRow * step);
+    }
+    return AnimatedPositioned(
+      key: ValueKey(tile.id),
+      duration: held ? Duration.zero : const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      left: left,
+      top: top,
+      width: tile.colSpan * cell + (tile.colSpan - 1) * gutter,
+      height: tile.rowSpan * cell + (tile.rowSpan - 1) * gutter,
+      child: child,
     );
   }
 
@@ -827,7 +865,19 @@ class _HomeScreenState extends State<HomeScreen>
                   // Android's is nearer 8, and the scroll won every time.
                   ..gestureSettings = MediaQuery.maybeGestureSettingsOf(tileContext)
                   ..onStart = (details) {
-                    setState(() => _dragging = tile.id);
+                    setState(() {
+                      _dragging = tile.id;
+                      _dragOffset = Offset.zero;
+                      _dragFrom = {
+                        for (final t in tab.tiles) t.id: (t.row, t.col),
+                      };
+                      _dragTarget = (tile.row, tile.col);
+                      // As far down as it can go: just below everything
+                      // else, so the page cannot be dragged on forever.
+                      _dragMaxRow = _grid.rowsUsed(tab.tiles
+                          .where((t) => t.id != tile.id)
+                          .cast<GridItem>().toList());
+                    });
                     _startAutoScroll(tileContext, tab, tile, step,
                         details.globalPosition);
                   }
@@ -882,23 +932,41 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  /// Drags a tile a cell at a time, only landing where it actually fits.
+  /// Carries the held tile with the finger, and reflows the page round it
+  /// whenever the cell under it changes.
+  ///
+  /// Every preview is worked out from [_dragFrom], the page as it was when the
+  /// tile was picked up, so moving back over the start restores everything.
   void _dragTile(TabPage tab, Tile tile, Offset delta, double step) {
+    final from = _dragFrom;
+    if (from == null) return;
     _dragOffset += delta;
-    final cols = (_dragOffset.dx / step).round();
-    final rows = (_dragOffset.dy / step).round();
-    if (cols == 0 && rows == 0) return;
-
-    final items = tab.tiles.cast<GridItem>();
-    // Refused rather than slid elsewhere: a drop asked for one specific cell,
-    // and landing anywhere else reads as the drag having gone wrong.
-    if (_grid.placeAt(items, tile, tile.row + rows, tile.col + cols)) {
-      _dragOffset -= Offset(cols * step, rows * step);
-      setState(() {});
-    }
+    final (row, col) = from[tile.id]!;
+    final target = (
+      (row + (_dragOffset.dy / step).round()).clamp(0, _dragMaxRow),
+      (col + (_dragOffset.dx / step).round())
+          .clamp(0, Metrics.columns - tile.colSpan),
+    );
+    setState(() {
+      if (target == _dragTarget) return;
+      _dragTarget = target;
+      final layout = _grid.reflow(
+          tab.tiles.cast<GridItem>(), from, tile.id, target.$1, target.$2);
+      for (final t in tab.tiles) {
+        final (r, c) = layout[t.id]!;
+        t.row = r;
+        t.col = c;
+      }
+    });
   }
 
+  /// The drag in progress: how far the finger has carried the tile, the page
+  /// as it was when it was picked up, the cell it would drop into now, and the
+  /// lowest row it may go to.
   Offset _dragOffset = Offset.zero;
+  Map<String, Cell>? _dragFrom;
+  Cell? _dragTarget;
+  int _dragMaxRow = 0;
 
   /// Scrolls the page while a tile is held near its top or bottom edge, so a
   /// tile can be carried to rows that are off screen. The finger stays still
@@ -952,6 +1020,8 @@ class _HomeScreenState extends State<HomeScreen>
     setState(() {
       _dragging = null;
       _dragOffset = Offset.zero;
+      _dragFrom = null;
+      _dragTarget = null;
     });
     unawaited(_save());
   }

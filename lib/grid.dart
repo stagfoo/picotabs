@@ -159,18 +159,115 @@ class GridPlacement {
     }
   }
 
-  /// Puts [item] exactly where it is dropped, if it fits there.
+  /// The whole page's layout with [dragId] held at ([row], [col]).
   ///
-  /// The direct counterpart to [moveByDelta]: dragging asks for one specific
-  /// cell and either gets it or does not, where a directional nudge is happy to
-  /// travel. Refusing beats sliding somewhere else — a tile that lands
-  /// somewhere you did not point at reads as the drag having gone wrong.
-  bool placeAt(List<GridItem> items, GridItem item, int row, int col) {
-    final occupied = _occupiedExcept(items, item.id);
-    if (!_fits(occupied, row, col, item.colSpan, item.rowSpan)) return false;
-    item.row = row;
-    item.col = col;
-    return true;
+  /// Live reflow, the way a phone's home screen does it: whatever the held
+  /// tile lands on gets out of its way, rather than the drop being refused.
+  ///
+  /// Always worked out from [from], the positions as they were when the drag
+  /// began, never from the last preview. Hovering back over where a tile
+  /// started then puts everything back exactly, and a finger wavering on a
+  /// cell boundary cannot walk the page somewhere new one preview at a time.
+  ///
+  /// The rules, in order:
+  ///
+  /// 1. The held tile takes its target cells. The target is clamped onto the
+  ///    grid, so a wide tile cannot hang off the right-hand side.
+  /// 2. Anything it now covers is displaced, and first tries the cells the
+  ///    held tile left behind, in reading order (left to right, top to
+  ///    bottom). A 1x1 dropped on a 1x1 is the simplest case of this: the
+  ///    other tile lands in the one cell that was vacated, so they swap. Two
+  ///    1x1s under a 2x2 that moved sideways fill the two columns it left.
+  /// 3. Whatever does not fit there (a 2x2 cannot split into the single cell a
+  ///    1x1 vacated) is pushed straight down, below whatever pushed it, and
+  ///    anything that lands on in turn is pushed below it, until nothing
+  ///    overlaps. Pushes only ever go down, so it always settles.
+  ///
+  /// Returns every item's position by id. [from] is not changed.
+  Map<String, Cell> reflow(
+    List<GridItem> items,
+    Map<String, Cell> from,
+    String dragId,
+    int row,
+    int col,
+  ) {
+    final byId = {
+      for (final item in items)
+        if (from.containsKey(item.id)) item.id: item,
+    };
+    final pos = Map<String, Cell>.of(from);
+    final held = byId[dragId];
+    final origin = from[dragId];
+    if (held == null || origin == null) return pos;
+
+    final target = (
+      row < 0 ? 0 : row,
+      col.clamp(0, crossAxisCount - held.colSpan),
+    );
+    if (target == origin) return pos;
+
+    Set<Cell> footprint(String id, Cell at) {
+      final item = byId[id]!;
+      return cellsFor(at.$1, at.$2, item.colSpan, item.rowSpan);
+    }
+
+    bool overlaps(String a, String b) =>
+        footprint(a, pos[a]!).any(footprint(b, pos[b]!).contains);
+
+    int reading(String a, String b) {
+      final byRow = pos[a]!.$1.compareTo(pos[b]!.$1);
+      return byRow != 0 ? byRow : pos[a]!.$2.compareTo(pos[b]!.$2);
+    }
+
+    // 1. The held tile takes its spot.
+    pos[dragId] = target;
+    final claimed = footprint(dragId, target);
+    final displaced = [
+      for (final id in pos.keys)
+        if (id != dragId && footprint(id, pos[id]!).any(claimed.contains)) id,
+    ]..sort(reading);
+    if (displaced.isEmpty) return pos;
+
+    // 2. Into the space it left, in reading order.
+    final free = footprint(dragId, origin).difference(claimed);
+    final anchors = free.toList()
+      ..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
+    final leftover = <String>[];
+    for (final id in displaced) {
+      Cell? spot;
+      for (final anchor in anchors) {
+        if (anchor.$2 + byId[id]!.colSpan > crossAxisCount) continue;
+        if (footprint(id, anchor).every(free.contains)) {
+          spot = anchor;
+          break;
+        }
+      }
+      if (spot == null) {
+        leftover.add(id);
+        continue;
+      }
+      pos[id] = spot;
+      free.removeAll(footprint(id, spot));
+      anchors.removeWhere((anchor) => !free.contains(anchor));
+    }
+
+    // 3. Down, cascading.
+    void push(String id, String by) {
+      pos[id] = (pos[by]!.$1 + byId[by]!.rowSpan, pos[id]!.$2);
+      final hit = [
+        for (final other in pos.keys)
+          if (other != id && other != dragId && overlaps(other, id)) other,
+      ]..sort(reading);
+      for (final other in hit) {
+        // An earlier push in this loop may already have carried it clear.
+        if (overlaps(other, id)) push(other, id);
+      }
+    }
+
+    for (final id in leftover) {
+      if (overlaps(id, dragId)) push(id, dragId);
+    }
+    return pos;
   }
 
   /// The first row with nothing on it, which is how tall a page has to be.
