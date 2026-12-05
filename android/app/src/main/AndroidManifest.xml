@@ -68,6 +68,25 @@
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+
+            <!-- Shared themes. A QR code carries the https link, because camera
+                 apps only offer to open web links; the page there hands over
+                 with picotabs://theme/<code>. The https filter is unverified,
+                 so Android opens the page in the browser by default, unless
+                 "Open supported links" is switched on for Picotabs. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="picotabs" android:host="theme"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <category android:name="android.intent.category.BROWSABLE"/>
+                <data android:scheme="https" android:host="stagfoo.github.io"
+                      android:pathPrefix="/picotabs/theme"/>
+            </intent-filter>
         </activity>
 
 

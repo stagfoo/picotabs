@@ -146,6 +146,25 @@ class MainActivity : FlutterActivity() {
         // The pin request can be what started this activity, not only what
         // arrives at a running one.
         handlePinIntent(intent)
+        handleThemeIntent(intent)
+    }
+
+    /**
+     * A shared theme's link, kept until Flutter asks for it.
+     *
+     * Collected rather than pushed, like shortcuts: the link can be what
+     * started the activity, before Flutter is listening for anything. Flutter
+     * asks when it loads and whenever it resumes, which opening a link always
+     * causes.
+     */
+    private var pendingThemeLink: String? = null
+
+    private fun handleThemeIntent(intent: Intent?) {
+        if (intent?.action != Intent.ACTION_VIEW) return
+        val data = intent.data ?: return
+        if (data.scheme == "picotabs" || data.host == "stagfoo.github.io") {
+            pendingThemeLink = data.toString()
+        }
     }
 
     /**
@@ -202,6 +221,7 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handlePinIntent(intent)
+        handleThemeIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) {
             main.post {
                 channel?.invokeMethod("homePressed", null)
@@ -320,6 +340,38 @@ class MainActivity : FlutterActivity() {
                 result.success(null)
             }
             "isDefaultLauncher" -> result.success(isDefaultLauncher())
+            "appVersion" -> result.success(
+                try {
+                    packageManager.getPackageInfo(packageName, 0).versionName
+                } catch (e: Exception) {
+                    null
+                }
+            )
+            "openUrl" -> {
+                val opened = try {
+                    startActivity(
+                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(call.argument<String>("url") ?: ""))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                    true
+                } catch (e: Exception) {
+                    false
+                }
+                result.success(opened)
+            }
+            "takeThemeLink" -> {
+                result.success(pendingThemeLink)
+                pendingThemeLink = null
+            }
+            "shareText" -> {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, call.argument<String>("text") ?: "")
+                startActivity(
+                    Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                result.success(null)
+            }
             "screenMetrics" -> result.success(screenMetrics())
             "shortcutDiagnostics" -> onWorker(result) { shortcutDiagnostics() }
             "takePendingShortcuts" -> result.success(takePendingShortcuts())

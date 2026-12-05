@@ -131,6 +131,12 @@ class LauncherBridge {
   bool hasIconFor(LaunchableApp app) =>
       _iconCache.containsKey(iconKeyFor(app));
 
+  /// Puts an icon already in hand (one a shortcut arrived with) in the cache,
+  /// so drawing it never has to ask the platform, which for an older-style
+  /// shortcut has nothing to answer with.
+  void rememberIcon(LaunchableApp app, Uint8List icon) =>
+      _iconCache[iconKeyFor(app)] = icon;
+
   /// The icon for [app], whichever kind it is.
   Future<Uint8List?> iconFor(LaunchableApp app, {int size = 144}) {
     if (!app.isShortcut) return appIcon(app.packageName, size: size);
@@ -253,6 +259,19 @@ class LauncherBridge {
     };
   }
 
+  /// A shared theme's link that opened the launcher, once; null if none.
+  Future<String?> takeThemeLink() async {
+    try {
+      return await _channel.invokeMethod<String>('takeThemeLink');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Android's share sheet, with [text].
+  Future<void> shareText(String text) =>
+      _channel.invokeMethod<void>('shareText', {'text': text});
+
   Future<void> removeMedia(String mediaId) =>
       _channel.invokeMethod<void>('removeMedia', {'mediaId': mediaId});
 
@@ -318,6 +337,19 @@ class LauncherBridge {
   /// it directly, by design — this is the whole of "make me the launcher".
   Future<void> openHomeSettings() =>
       _channel.invokeMethod<void>('openHomeSettings');
+
+  /// The installed version, as Android reports it.
+  Future<String?> appVersion() async {
+    try {
+      return await _channel.invokeMethod<String>('appVersion');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Opens [url] in whatever handles it (usually the browser).
+  Future<bool> openUrl(String url) async =>
+      await _channel.invokeMethod<bool>('openUrl', {'url': url}) ?? false;
 
   Future<bool> isDefaultLauncher() async =>
       await _channel.invokeMethod<bool>('isDefaultLauncher') ?? false;

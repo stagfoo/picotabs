@@ -11,9 +11,16 @@ import 'app_picker_screen.dart';
 import 'board.dart';
 import 'grid.dart';
 import 'launcher_bridge.dart';
+import 'look.dart';
+import 'look_background.dart';
 import 'models.dart';
+import 'shortcut_store.dart';
+import 'small_animations.dart';
 import 'store.dart';
+import 'settings.dart';
+import 'settings_screen.dart';
 import 'theme.dart';
+import 'themes_screen.dart';
 
 /// The launcher: tabs across the top, a page of tiles under each.
 ///
@@ -35,6 +42,11 @@ class _HomeScreenState extends State<HomeScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
   final _store = BoardStore();
   final _appCache = AppCache();
+  final _shortcutStore = ShortcutStore();
+
+  /// Shortcuts other apps have added here. Their tiles look them up in [_apps]
+  /// like any app's.
+  List<StoredShortcut> _shortcuts = [];
   static const _grid = GridPlacement(crossAxisCount: Metrics.columns);
 
   Board _board = Board.seed();
@@ -53,10 +65,19 @@ class _HomeScreenState extends State<HomeScreen>
   /// translation - and a tile that draws from it needs no Future to paint.
   Map<String, String> _media = const {};
 
+  /// Smaller copies of big animated pictures, which tiles draw instead.
+  final _small = SmallAnimations();
+
+  /// True while the page is between tabs. Animated pictures hold still then,
+  /// so a swipe only has to move the pages rather than decode GIF frames on
+  /// two of them at once.
+  final _swiping = ValueNotifier(false);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    Settings.instance.addListener(_onSettings);
     unawaited(_load());
   }
 
@@ -64,13 +85,22 @@ class _HomeScreenState extends State<HomeScreen>
   void dispose() {
     _autoScroll?.cancel();
     _tabs?.dispose();
+    _swiping.dispose();
+    Settings.instance.removeListener(_onSettings);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
+  void _onSettings() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_refreshApps());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_collectShortcuts().then((_) => _refreshApps()));
+      unawaited(_checkThemeLink());
+    }
   }
 
   Future<void> _load() async {
@@ -80,15 +110,30 @@ class _HomeScreenState extends State<HomeScreen>
       // Before the first frame: a tile whose picture arrived a moment later
       // would paint its fallback once and then jump.
       final media = await _loadMedia();
+      _shortcuts = await _shortcutStore.load();
+      for (final s in _shortcuts) {
+        if (s.icon != null) LauncherBridge.instance.rememberIcon(s.app, s.icon!);
+      }
       if (!mounted) return;
       setState(() {
         _board = board;
-        _apps = _index(cached?.apps ?? const []);
+        _apps = _index([
+          ...cached?.apps ?? const <LaunchableApp>[],
+          for (final s in _shortcuts) s.app,
+        ]);
         _media = media;
         _loading = false;
       });
       _rebuildTabs();
       _placeEverything();
+      _prepareSmall();
+      unawaited(_checkThemeLink());
+      LauncherBridge.instance.onPlatformCalls(
+        onHomePressed: () {},
+        onShortcutsChanged: () => unawaited(_collectShortcuts()),
+        onShortcutFailed: () => _toast("That shortcut couldn't be added"),
+      );
+      await _collectShortcuts();
       await _refreshApps();
     } catch (_) {
       if (!mounted) return;
@@ -112,7 +157,8 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final apps = await LauncherBridge.instance.listApps();
       if (!mounted) return;
-      final index = _index(apps);
+      final index = _index([...apps, for (final s in _shortcuts) s.app]);
+      final installed = {for (final app in apps) app.packageName};
 
       // An app that is gone is taken off every tab it was on. Leaving it would
       // be a tile that cannot say what it is and does nothing when pressed.
@@ -123,10 +169,32 @@ class _HomeScreenState extends State<HomeScreen>
           // tiles are checked against it - sweeping on id alone would clear
           // every image tile the first time the launcher looked.
           final appId = tile.appId;
-          if (appId != null && !index.containsKey(appId)) {
-            changed |= _board.remove(tab.id, appId);
-          }
+          if (appId == null) continue;
+          // A shortcut goes when the app behind it does, and not otherwise:
+          // the system cannot list every kind back, so "not listed" is not
+          // "gone".
+          final shortcut = index[appId];
+          final gone = shortcut != null && shortcut.isShortcut
+              ? shortcut.packageName.isNotEmpty &&
+                  !installed.contains(shortcut.packageName)
+              : !index.containsKey(appId);
+          if (gone) changed |= _board.remove(tab.id, appId);
         }
+      }
+
+      // Shortcuts no tab shows any more are forgotten, so the store does not
+      // grow forever.
+      final onBoard = {
+        for (final tab in _board.tabs)
+          for (final tile in tab.tiles) ?tile.appId,
+      };
+      final kept = [
+        for (final s in _shortcuts)
+          if (onBoard.contains(s.app.id)) s,
+      ];
+      if (kept.length != _shortcuts.length) {
+        _shortcuts = kept;
+        await _shortcutStore.save(_shortcuts);
       }
 
       setState(() => _apps = index);
@@ -136,6 +204,61 @@ class _HomeScreenState extends State<HomeScreen>
       // A refresh that fails leaves the last list in place, which beats an
       // empty launcher.
     }
+  }
+
+  /// Puts shortcuts another app asked to add ("Add to home screen") on the tab
+  /// showing. The platform writes each request down as it arrives, since the
+  /// launcher may not be running then; this collects them.
+  Future<void> _collectShortcuts() async {
+    List<StoredShortcutRecord> pending;
+    try {
+      pending = await LauncherBridge.instance.takePendingShortcuts();
+    } catch (_) {
+      return;
+    }
+    if (pending.isEmpty || !mounted) return;
+
+    final tab = _here;
+    final added = <String>[];
+    for (final record in pending) {
+      final app = record.shortcutId != null
+          ? LaunchableApp.shortcut(
+              packageName: record.packageName,
+              id: record.shortcutId!,
+              label: record.label,
+            )
+          : record.intentUri != null
+              ? LaunchableApp.legacyShortcut(
+                  uri: record.intentUri!,
+                  label: record.label,
+                  packageName: record.packageName,
+                )
+              : null;
+      if (app == null) continue;
+      _shortcuts = [
+        for (final s in _shortcuts)
+          if (s.app.id != app.id) s,
+        StoredShortcut(app, record.icon),
+      ];
+      if (record.icon != null) {
+        LauncherBridge.instance.rememberIcon(app, record.icon!);
+      }
+      // Already on this tab is fine: asking twice is not a reason to say no.
+      _board.add(tab.id, app.id);
+      added.add(app.label);
+    }
+    if (added.isEmpty) return;
+
+    _grid.assignMissingPositions(tab.tiles.cast<GridItem>());
+    setState(() => _apps = {
+          ..._apps,
+          for (final s in _shortcuts) s.app.id: s.app,
+        });
+    await _shortcutStore.save(_shortcuts);
+    await _save();
+    _toast(added.length == 1
+        ? 'Added ${added.single} to ${tab.name}'
+        : 'Added ${added.length} shortcuts to ${tab.name}');
   }
 
   static Map<String, LaunchableApp> _index(List<LaunchableApp> apps) =>
@@ -152,11 +275,41 @@ class _HomeScreenState extends State<HomeScreen>
     final path = await LauncherBridge.instance.pickMedia(mediaId);
     if (path == null) return null;
     if (mounted) setState(() => _media = {..._media, mediaId: path});
+    _prepareSmall();
     return mediaId;
+  }
+
+  /// Offers a theme that arrived by link (a QR code scanned, a link tapped).
+  Future<void> _checkThemeLink() async {
+    final link = await LauncherBridge.instance.takeThemeLink();
+    if (link == null || !mounted) return;
+    final look = Look.fromLink(link);
+    if (look == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("That theme link didn't work")));
+      return;
+    }
+    await offerLook(context, look);
+  }
+
+  /// Makes smaller copies of any big animations, in the background, redrawing
+  /// as each arrives.
+  void _prepareSmall() {
+    unawaited(_small.prepare(_media, () {
+      if (mounted) setState(() {});
+    }));
+  }
+
+  /// The file to draw for a picture: its smaller copy if it has one.
+  String? _drawPath(String? mediaId) {
+    final path = mediaId == null ? null : _media[mediaId];
+    return path == null ? null : _small.pathFor(mediaId!, path);
   }
 
   /// Deletes one picture, for when a tile stops pointing at it.
   Future<void> _forgetMedia(String mediaId) async {
+    final path = _media[mediaId];
+    if (path != null) _small.forget(mediaId, path);
     await LauncherBridge.instance.removeMedia(mediaId);
     if (mounted) setState(() => _media = {..._media}..remove(mediaId));
   }
@@ -186,6 +339,11 @@ class _HomeScreenState extends State<HomeScreen>
     )..addListener(() {
         if (mounted) setState(() {});
       });
+    final tabs = _tabs!;
+    tabs.animation!.addListener(() {
+      final value = tabs.animation!.value;
+      _swiping.value = (value - value.round()).abs() > 0.001;
+    });
   }
 
   /// Gives every tile that has not got a position one, first fit.
@@ -604,7 +762,8 @@ class _HomeScreenState extends State<HomeScreen>
         backgroundColor: Colors.transparent,
         // The mood's page: picopages' pink checker and bloom by day, the
         // night grid by night. Tiles sit on it as frosted cards.
-        body: SfBackground(
+        body: LookBackground(
+          look: Paper.look,
           child: SafeArea(
           child: _loading || controller == null
               ? Center(
@@ -623,7 +782,15 @@ class _HomeScreenState extends State<HomeScreen>
                             ? const NeverScrollableScrollPhysics()
                             : const AlwaysScrollableScrollPhysics(),
                         children: [
-                          for (final tab in _board.tabs) _page(tab),
+                          for (final tab in _board.tabs)
+                            ValueListenableBuilder(
+                              valueListenable: _swiping,
+                              builder: (context, swiping, page) => TickerMode(
+                                enabled: !swiping,
+                                child: page!,
+                              ),
+                              child: _page(tab),
+                            ),
                         ],
                       ),
                     ),
@@ -711,11 +878,14 @@ class _HomeScreenState extends State<HomeScreen>
         // a DecorationImage draws a still: an animated GIF as a background only
         // moves when it is a real Image widget.
         Positioned.fill(
-          child: Image.file(
+          child: TickerMode(
+            enabled: Settings.instance.playAnimations,
+            child: Image.file(
             File(background),
             fit: BoxFit.cover,
             gaplessPlayback: true,
             errorBuilder: (context, error, stack) => const SizedBox.shrink(),
+          ),
           ),
         ),
         // A wash over the picture so the tiles and their labels stay readable
@@ -733,7 +903,7 @@ class _HomeScreenState extends State<HomeScreen>
     return LayoutBuilder(
       builder: (context, constraints) {
         const columns = Metrics.columns;
-        const gutter = Metrics.gutter;
+        final gutter = Metrics.gutter;
         final cell =
             (constraints.maxWidth - (columns - 1) * gutter - gutter * 2) / columns;
         final step = cell + gutter;
@@ -746,7 +916,7 @@ class _HomeScreenState extends State<HomeScreen>
         if (tab.tiles.isEmpty && !_organising) return _empty(tab);
 
         return SingleChildScrollView(
-          padding: const EdgeInsets.all(gutter),
+          padding: EdgeInsets.all(gutter),
           child: SizedBox(
             height: height <= 0 ? step : height,
             child: Stack(
@@ -820,7 +990,10 @@ class _HomeScreenState extends State<HomeScreen>
       top: top,
       width: tile.colSpan * cell + (tile.colSpan - 1) * gutter,
       height: tile.rowSpan * cell + (tile.rowSpan - 1) * gutter,
-      child: child,
+      // Its own layer: a GIF's frames repaint the tile alone rather than the
+      // whole grid, and a tile carried or reflowed moves as a picture already
+      // painted.
+      child: RepaintBoundary(child: child),
     );
   }
 
@@ -831,9 +1004,13 @@ class _HomeScreenState extends State<HomeScreen>
     final body = _TileBody(
       app: app,
       tile: tile,
-      imagePath: tile.mediaId == null ? null : _media[tile.mediaId],
-      iconPath: tile.iconMediaId == null ? null : _media[tile.iconMediaId],
+      imagePath: _drawPath(tile.mediaId),
+      iconPath: _drawPath(tile.iconMediaId),
       wobbling: _organising && !dragging,
+      // Held on their current frame while arranging, so the reflow is the only
+      // thing moving and stays smooth.
+      // And always, when animated pictures are switched off in Settings.
+      still: _organising || !Settings.instance.playAnimations,
       big: tile.colSpan > 1 || tile.rowSpan > 1,
     );
 
@@ -1110,6 +1287,17 @@ class _HomeScreenState extends State<HomeScreen>
                   icon: Icon(Icons.aspect_ratio_rounded,
                       size: 22, color: Paper.ink),
                 ),
+                IconButton(
+                  tooltip: 'Settings',
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SettingsScreen(
+                          savedShortcuts: _shortcuts.length),
+                    ),
+                  ),
+                  icon: Icon(Icons.settings_outlined,
+                      size: 22, color: Paper.ink),
+                ),
               ],
             ],
           ),
@@ -1151,11 +1339,8 @@ class _HomeScreenState extends State<HomeScreen>
                       child: _TileFace(
                         tile: tile,
                         app: _apps[tile.appId],
-                        imagePath:
-                            tile.mediaId == null ? null : _media[tile.mediaId],
-                        iconPath: tile.iconMediaId == null
-                            ? null
-                            : _media[tile.iconMediaId],
+                        imagePath: _drawPath(tile.mediaId),
+                        iconPath: _drawPath(tile.iconMediaId),
                         size: 34,
                       ),
                     ),
@@ -1276,9 +1461,9 @@ class _TileFace extends StatelessWidget {
         // is the whole reason the platform side stores them byte for byte: a
         // re-encoded one would arrive as a still and never move.
         gaplessPlayback: true,
-        // Deliberately no cacheWidth: it decodes the first frame only, so an
-        // animation asked to downscale stops being an animation. The store caps
-        // the file instead.
+        // No cacheWidth: for an animation the engine ignores it and decodes
+        // every frame at full size anyway. Big animations get a smaller copy
+        // made instead (small_animations.dart), and that is the path drawn.
         errorBuilder: (context, error, stack) => Icon(
           Icons.broken_image_outlined,
           size: size * 0.55,
@@ -1297,6 +1482,7 @@ class _TileBody extends StatefulWidget {
     required this.iconPath,
     required this.wobbling,
     required this.big,
+    this.still = false,
   });
 
   final LaunchableApp? app;
@@ -1305,6 +1491,9 @@ class _TileBody extends StatefulWidget {
   final String? iconPath;
   final bool wobbling;
   final bool big;
+
+  /// Animated pictures hold their current frame.
+  final bool still;
 
   @override
   State<_TileBody> createState() => _TileBodyState();
@@ -1377,13 +1566,18 @@ class _TileBodyState extends State<_TileBody>
                 decoration: BoxDecoration(
                   color: Paper.glass,
                   borderRadius: BorderRadius.circular(Metrics.tileRadius),
-                  border: Border.all(color: Paper.rim, width: SfBorder.rim),
+                  // A width of nothing means no border at all: Border.all at
+                  // width 0 still draws a hairline.
+                  border: Paper.look.rimWidth > 0
+                      ? Border.all(color: Paper.rim, width: Paper.look.rimWidth)
+                      : null,
                   boxShadow: [
-                    BoxShadow(
-                      color: Paper.shadow,
-                      blurRadius: 14,
-                      offset: const Offset(0, 6),
-                    ),
+                    if (Paper.look.shadow > 0)
+                      BoxShadow(
+                        color: Paper.shadow,
+                        blurRadius: 14,
+                        offset: const Offset(0, 6),
+                      ),
                   ],
                 ),
                 // None at all under a custom picture: it is the face of the
@@ -1401,6 +1595,7 @@ class _TileBodyState extends State<_TileBody>
                             iconPath: null,
                             size: icon,
                           ),
+                          if (Paper.look.labels) ...[
                           const SizedBox(height: 6),
                           Text(
                             label,
@@ -1409,6 +1604,7 @@ class _TileBodyState extends State<_TileBody>
                             textAlign: TextAlign.center,
                             style: text(size: 11, weight: 600),
                           ),
+                          ],
                         ],
                       )
                     // A picture fills the tile and the name goes on top of it,
@@ -1427,6 +1623,7 @@ class _TileBodyState extends State<_TileBody>
                             size: icon,
                             fill: true,
                           ),
+                          if (Paper.look.labels)
                           Positioned(
                             left: 6,
                             right: 6,
@@ -1459,7 +1656,10 @@ class _TileBodyState extends State<_TileBody>
             },
           );
 
-    if (!widget.wobbling) return tile;
+    // Always present, only switched: adding and removing it would rebuild the
+    // picture under it and flash.
+    final shown = TickerMode(enabled: !widget.still, child: tile);
+    if (!widget.wobbling) return shown;
 
     return AnimatedBuilder(
       animation: _wobble,
@@ -1469,7 +1669,7 @@ class _TileBodyState extends State<_TileBody>
         angle: (_wobble.value - 0.5) * 0.024,
         child: child,
       ),
-      child: tile,
+      child: shown,
     );
   }
 }

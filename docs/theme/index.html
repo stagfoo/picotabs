@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Picotabs theme</title>
+<!--
+  Where a Picotabs theme QR code lands. Camera apps and Google Lens only offer
+  to open web links, so the QR carries this page's address with the theme in
+  the #fragment (never sent to any server), and the button hands it to the app
+  as picotabs://theme/<code>. The page wears the theme it is offering.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400..800&family=Space+Mono:wght@400;700&display=swap">
+<link rel="stylesheet" href="stagfoo.css">
+<style>
+  body { display: grid; place-items: center; padding: 16px; box-sizing: border-box; }
+  main { width: 100%; max-width: 380px; padding: 28px 24px; text-align: center; box-sizing: border-box; }
+  h1 { font: 800 30px/1.15 var(--sf-font-display); margin: 6px 0 4px; overflow-wrap: anywhere; }
+  .label { font: 700 12px/1 var(--sf-font-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--sf-ink-soft); }
+  p { color: var(--sf-ink-soft); margin: 0 0 22px; }
+  .mini { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 180px; margin: 22px auto; }
+  .mini div { height: 70px; background: var(--sf-glass); border: var(--t-rim) solid var(--sf-rim); border-radius: var(--t-radius); }
+  .mini .wide { grid-column: span 2; }
+  .mini .bar { grid-column: span 2; height: 18px; border: 0; background: var(--sf-accent); border-radius: 999px; }
+  .actions { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+  .sf-pill--big { text-decoration: none; }
+  a.quiet { color: var(--sf-ink-soft); font-size: 14px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body class="sf-page">
+<main class="sf-glass">
+  <div id="theme" hidden>
+    <span class="label">Picotabs theme</span>
+    <h1 id="name"></h1>
+    <div class="mini" aria-hidden="true"><div></div><div></div><div class="wide"></div><div class="bar"></div></div>
+    <div class="actions">
+      <a id="open" class="sf-pill sf-pill--accent sf-pill--big" href="#">Open in Picotabs</a>
+      <a class="quiet" href="https://github.com/stagfoo/picotabs/releases/latest">Don't have Picotabs? Get it here</a>
+    </div>
+  </div>
+  <div id="broken" hidden>
+    <span class="label">Picotabs</span>
+    <h1>No theme here</h1>
+    <p>This link doesn't carry a theme, or it was cut short. Ask for the QR code again.</p>
+    <a class="quiet" href="https://github.com/stagfoo/picotabs">About Picotabs</a>
+  </div>
+</main>
+<script>
+  // The same packed form as Look.code in lib/look.dart (version 1).
+  function decode(code) {
+    try {
+      const b64 = code.replace(/-/g, '+').replace(/_/g, '/');
+      const raw = atob(b64 + '='.repeat((4 - b64.length % 4) % 4));
+      const b = Uint8Array.from(raw, c => c.charCodeAt(0));
+      if (b.length < 38 || b[0] !== 1 || b.length < 38 + b[37]) return null;
+      const colour = at => `rgba(${b[at + 1]},${b[at + 2]},${b[at + 3]},${(b[at] / 255).toFixed(3)})`;
+      return {
+        ground: colour(1), groundAlt: colour(5), glass: colour(9), rim: colour(13),
+        ink: colour(17), inkSoft: colour(21), accent: colour(25),
+        accentLum: lum(b[26], b[27], b[28]),
+        radius: Math.min(b[31], 40), rimWidth: Math.min(b[32], 40) / 10,
+        name: new TextDecoder().decode(b.slice(38, 38 + b[37])),
+      };
+    } catch (e) { return null; }
+  }
+  function lum(r, g, b) {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+
+  const code = location.hash.slice(1);
+  const look = code && decode(code);
+  if (!look) {
+    document.getElementById('broken').hidden = false;
+  } else {
+    const s = document.documentElement.style;
+    s.setProperty('--sf-bg', look.ground);
+    s.setProperty('--sf-bg-alt', look.groundAlt);
+    s.setProperty('--sf-glass', look.glass);
+    s.setProperty('--sf-rim', look.rim);
+    s.setProperty('--sf-ink', look.ink);
+    s.setProperty('--sf-ink-soft', look.inkSoft);
+    s.setProperty('--sf-accent', look.accent);
+    // Near-black or white on the accent, whichever contrasts more.
+    s.setProperty('--sf-on-accent',
+      (look.accentLum + .05) / 0.055 > 1.05 / (look.accentLum + .05) ? '#0D0D11' : '#FFFFFF');
+    s.setProperty('--t-radius', (look.radius * 0.7) + 'px');
+    s.setProperty('--t-rim', look.rimWidth + 'px');
+    document.getElementById('name').textContent = look.name;
+    document.title = look.name + ' · Picotabs theme';
+    // Chrome's intent: form opens the app directly and falls back to the
+    // releases page when it is not installed; anything else gets the plain
+    // custom scheme.
+    const android = /Android/i.test(navigator.userAgent);
+    const fallback = encodeURIComponent('https://github.com/stagfoo/picotabs/releases/latest');
+    document.getElementById('open').href = android
+      ? `intent://theme/${code}#Intent;scheme=picotabs;package=com.picotabs.picotabs;S.browser_fallback_url=${fallback};end`
+      : `picotabs://theme/${code}`;
+    document.getElementById('theme').hidden = false;
+  }
+</script>
+</body>
+</html>

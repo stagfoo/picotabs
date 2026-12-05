@@ -35,6 +35,11 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   shared_preferences: ^2.5.5
+  # Pure Dart image codecs, for shrinking animated GIFs/WebPs into a smaller
+  # animated copy: Android can decode an animation but has no way to encode one.
+  image: 4.13.1
+  # QR codes for sharing themes. Pure Dart; the app paints the modules itself.
+  qr: 4.0.1
   # The shared Stagfoo look (bloom/night moods, glass, pills, critters).
   # Pinned to a commit so a build doesn't change under a release.
   stagfoo_design:

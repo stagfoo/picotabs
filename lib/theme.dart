@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:stagfoo_design/stagfoo_design.dart';
 
 import 'card_style.dart';
+import 'look.dart';
 
 /// The mascot: a Stagfoo critter. Seed 998375 is the stack of rectangles (tabs
 /// over tiles) picked from the mascot maker's candidates for "picotabs"; the
@@ -21,6 +22,9 @@ class Paper {
   /// The mood showing now. Set by the app's builder from the theme, which
   /// follows the phone's light/dark setting.
   static SfMoodTokens mood = SfMoodTokens.bloom;
+
+  /// The look showing now: its shape, pattern and font. Set beside [mood].
+  static Look look = Look.bloom;
 
   static bool get night => mood.brightness == Brightness.dark;
 
@@ -49,10 +53,12 @@ class Metrics {
   /// layout shifts.
   static const columns = 4;
 
-  static const gutter = 10.0;
+  /// The gap between tiles, from the look.
+  static double get gutter => Paper.look.gutter;
 
-  /// Stagfoo's card radius. Tiles are cards.
-  static const tileRadius = SfRadius.lg;
+  /// Tile corners, from the look. Stagfoo's card radius, 26, unless a look
+  /// says otherwise.
+  static double get tileRadius => Paper.look.radius;
   static const tabBarHeight = 52.0;
 }
 
@@ -68,7 +74,8 @@ Color onPaperFor(Color background) => background.computeLuminance() > 0.179
 
 Color onPaperForKey(String key) => onPaperFor(colorOf(key));
 
-/// Outfit, Stagfoo's typeface, at any size and weight.
+/// The look's typeface (Outfit unless a look says otherwise), at any size and
+/// weight.
 TextStyle text({
   required double size,
   int weight = 500,
@@ -77,15 +84,19 @@ TextStyle text({
   double? height,
 }) =>
     TextStyle(
-      fontFamily: SfFonts.display,
-      package: SfFonts.package,
+      fontFamily: Paper.look.font.family,
+      package: Paper.look.font.package,
       fontSize: size,
       color: color ?? Paper.ink,
       fontWeight: FontWeight.values.firstWhere(
         (candidate) => candidate.value == weight,
         orElse: () => FontWeight.normal,
       ),
-      fontVariations: [FontVariation('wght', weight.toDouble())],
+      // Outfit is a variable font and takes any weight this way; the others
+      // have the usual steps, which fontWeight above picks between.
+      fontVariations: Paper.look.font == LookFont.outfit
+          ? [FontVariation('wght', weight.toDouble())]
+          : null,
       letterSpacing: letterSpacing,
       height: height,
     );
